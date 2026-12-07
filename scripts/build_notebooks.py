@@ -161,8 +161,46 @@ VISION = [
     "import glob\nfor f in sorted(glob.glob(str(C.FIGURES / 'cm_vision_*.png'))):\n    display(Image(f, width=380))",
 ]
 
+FINAL = [
+    "md:# 04 · Final-report analyses\n"
+    "Uncertainty, model comparison test, calibration, decision threshold and error analysis for the selected "
+    "fearfulness model. Every choice (threshold, model) is made on the training split; the test split is only "
+    "used for reporting. Runs `scripts/final_analysis.py` (needs `scripts/train_tabular.py` to have run first).",
+    SETUP + "\nfrom IPython.display import Image, display",
+    "%run ../scripts/final_analysis.py",
+    "md:## 1. Bootstrap 95% confidence intervals (2,000 paired resamples of the test cats)",
+    "ci = pd.read_csv(C.RESULTS / 'final_bootstrap_ci.csv')\n"
+    "ci.pivot(index='model', columns='metric', values='estimate').round(3)",
+    "display(Image(C.FIGURES / 'final_ci_macro_f1.png', width=600))",
+    "md:## 2. Logistic Regression vs Random Forest\n"
+    "McNemar exact test on the cats where the models disagree, plus paired bootstrap differences.",
+    "pd.read_csv(C.RESULTS / 'final_model_tests.csv').round(4)",
+    "md:## 3. Calibration",
+    "display(pd.read_csv(C.RESULTS / 'final_calibration.csv').round(4))\n"
+    "display(Image(C.FIGURES / 'final_calibration.png', width=450))",
+    "md:## 4. Decision threshold\n"
+    "Chosen on 5-fold out-of-fold training predictions to minimise 2 x false negatives + false positives "
+    "(a missed fearful cat is treated as twice as costly as a false alarm).",
+    "display(pd.read_csv(C.RESULTS / 'final_threshold.csv').round(3))\n"
+    "display(Image(C.FIGURES / 'final_threshold.png', width=600))",
+    "md:## 5. Error analysis",
+    "display(pd.read_csv(C.RESULTS / 'final_error_by_margin.csv').round(3))\n"
+    "display(Image(C.FIGURES / 'final_error_margin.png', width=500))",
+    "sg = pd.read_csv(C.RESULTS / 'final_subgroup_errors.csv')\n"
+    "sg[sg.attribute != 'breed_top8'].pivot_table(index=['attribute', 'group'], columns='threshold',\n"
+    "    values=['accuracy', 'false_negative_rate', 'false_positive_rate']).round(3)",
+    "md:Most confident mistakes (true label vs. predicted probability of higher fear):",
+    "pd.read_csv(C.RESULTS / 'final_confident_errors.csv').round(3)",
+]
+
 if __name__ == "__main__":
+    import sys
+
     NB_DIR.mkdir(exist_ok=True)
-    for name, cells in [("01_eda.ipynb", EDA), ("02_modeling.ipynb", MODELING), ("03_vision.ipynb", VISION)]:
+    wanted = set(sys.argv[1:])  # optional: only (re)build the named notebooks
+    for name, cells in [("01_eda.ipynb", EDA), ("02_modeling.ipynb", MODELING), ("03_vision.ipynb", VISION),
+                        ("04_final_analysis.ipynb", FINAL)]:
+        if wanted and name not in wanted:
+            continue
         nbf.write(notebook(cells), NB_DIR / name)
         print("wrote", NB_DIR / name)

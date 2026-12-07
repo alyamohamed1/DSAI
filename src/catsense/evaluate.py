@@ -10,6 +10,9 @@ from sklearn.metrics import (
     precision_score, recall_score, roc_auc_score,
 )
 
+from catsense import config as C
+from catsense import data
+
 
 def binary_metrics(y_true, y_pred, y_score=None) -> dict:
     out = {
@@ -63,3 +66,21 @@ def plot_metric_bars(results: pd.DataFrame, metric: str, path, hue="model", x="f
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
+
+
+def subgroup_errors(test: pd.DataFrame, pred: np.ndarray) -> pd.DataFrame:
+    df = test.assign(pred=pred, age_band=data.age_band(test["AGE_BEHAVIOUR"]).astype("string"))
+    top_breeds = df["BREEDGROUP"].value_counts().index[:8]
+    df["breed_top8"] = df["BREEDGROUP"].where(df["BREEDGROUP"].isin(top_breeds), "Other breeds")
+    rows = []
+    for col in ["SEX", "age_band", "OTHER_CATS", "breed_top8"]:
+        for value, g in df.groupby(col, dropna=False):
+            pos, neg = g[C.TARGET] == 1, g[C.TARGET] == 0
+            rows.append({
+                "attribute": col, "group": value, "n": len(g),
+                "high_fear_rate": g[C.TARGET].mean(),
+                "accuracy": (g["pred"] == g[C.TARGET]).mean(),
+                "false_negative_rate": ((g["pred"] == 0) & pos).sum() / max(pos.sum(), 1),
+                "false_positive_rate": ((g["pred"] == 1) & neg).sum() / max(neg.sum(), 1),
+            })
+    return pd.DataFrame(rows)

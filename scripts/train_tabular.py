@@ -43,24 +43,6 @@ def run_grid(model_name, numeric, categorical, X, y):
     return search, time.perf_counter() - start
 
 
-def subgroup_errors(test: pd.DataFrame, pred: np.ndarray) -> pd.DataFrame:
-    df = test.assign(pred=pred, age_band=data.age_band(test["AGE_BEHAVIOUR"]).astype("string"))
-    top_breeds = df["BREEDGROUP"].value_counts().index[:8]
-    df["breed_top8"] = df["BREEDGROUP"].where(df["BREEDGROUP"].isin(top_breeds), "Other breeds")
-    rows = []
-    for col in ["SEX", "age_band", "OTHER_CATS", "breed_top8"]:
-        for value, g in df.groupby(col, dropna=False):
-            pos, neg = g[C.TARGET] == 1, g[C.TARGET] == 0
-            rows.append({
-                "attribute": col, "group": value, "n": len(g),
-                "high_fear_rate": g[C.TARGET].mean(),
-                "accuracy": (g["pred"] == g[C.TARGET]).mean(),
-                "false_negative_rate": ((g["pred"] == 0) & pos).sum() / max(pos.sum(), 1),
-                "false_positive_rate": ((g["pred"] == 1) & neg).sum() / max(neg.sum(), 1),
-            })
-    return pd.DataFrame(rows)
-
-
 def main():
     C.FIGURES.mkdir(parents=True, exist_ok=True)
     C.RESULTS.mkdir(parents=True, exist_ok=True)
@@ -142,7 +124,7 @@ def main():
 
     # Error analysis by group (bias check for the ethics section)
     pred = best_model.predict(test)
-    subgroup_errors(test, pred).to_csv(C.RESULTS / "subgroup_errors.csv", index=False)
+    evaluate.subgroup_errors(test, pred).to_csv(C.RESULTS / "subgroup_errors.csv", index=False)
 
     joblib.dump({
         "model": best_model, "feature_set": best_fs, "model_name": best_m, "threshold": threshold,

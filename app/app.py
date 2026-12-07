@@ -61,6 +61,40 @@ CUES = [
 ]
 
 
+# Braille cell: bit -> (row, col) of the dot inside the 4 x 2 grid
+BRAILLE_DOTS = {0x01: (0, 0), 0x02: (1, 0), 0x04: (2, 0), 0x40: (3, 0),
+                0x08: (0, 1), 0x10: (1, 1), 0x20: (2, 1), 0x80: (3, 1)}
+
+
+@st.cache_data
+def ascii_art(name: str, css: str = "", color: str = GREEN) -> str:
+    """Braille cat art from assets/ascii, drawn dot by dot as a pixel-art PNG.
+
+    Fonts render braille with uneven widths, so the art is decoded into dots instead of shown as text.
+    """
+    import io
+    from PIL import ImageDraw
+
+    lines = (ASSETS / "ascii" / f"{name}.txt").read_text(encoding="utf-8").rstrip("\n").splitlines()
+    pitch, dot = 4, 3
+    width = max(len(line) for line in lines) * 2 * pitch
+    img = Image.new("RGBA", (width, len(lines) * 4 * pitch), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    for y, line in enumerate(lines):
+        for x, ch in enumerate(line):
+            bits = ord(ch) - 0x2800
+            if not 0 < bits < 256:
+                continue
+            for bit, (r, c) in BRAILLE_DOTS.items():
+                if bits & bit:
+                    x0, y0 = (2 * x + c) * pitch, (4 * y + r) * pitch
+                    draw.rectangle([x0, y0, x0 + dot - 1, y0 + dot - 1], fill=color)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    return f'<img class="cg-ascii" src="{uri}" style="{css}" alt="" aria-hidden="true">'
+
+
 @st.cache_data
 def img_uri(name: str) -> str:
     return "data:image/png;base64," + base64.b64encode((ASSETS / name).read_bytes()).decode()
@@ -97,8 +131,11 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 .cg-online span {{ display: inline-block; width: 12px; height: 22px; background: var(--dim); margin-right: 10px;
   vertical-align: -3px; animation: blink 1.2s steps(1) infinite; }}
 @keyframes blink {{ 50% {{ opacity: 0; }} }}
-.cg-pets {{ margin-left: auto; display: flex; gap: 10px; align-items: flex-end; }}
-.cg-pets img {{ height: 92px; image-rendering: pixelated; }}
+.cg-pets {{ margin-left: auto; align-self: flex-end; }}
+.cg-ascii {{ display: block; image-rendering: pixelated; filter: drop-shadow(0 0 4px rgba(184,224,176,.35)); }}
+.cg-side {{ display: flex; justify-content: center; align-items: flex-start; padding-top: 18px; }}
+.cg-heading {{ display: flex; align-items: center; gap: 14px; margin: 18px 0 6px; }}
+.cg-heading h3 {{ margin: 0; }}
 
 .cg-bar {{ background: var(--text); color: var(--ink); font-size: 1.7rem; padding: 2px 14px; margin: 18px 0 0;
   border: 2px solid var(--line); letter-spacing: .05em; }}
@@ -111,7 +148,7 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 .cg-nocat {{ border: 3px solid var(--line); text-align: center; padding: 48px 16px; margin: 8px 0;
   font-size: clamp(3rem, 9vw, 6.5rem); line-height: 1; letter-spacing: .08em;
   text-shadow: 0 0 12px rgba(184,224,176,.6); }}
-.cg-nocat img {{ height: 110px; display: block; margin: 0 auto 18px; image-rendering: pixelated; }}
+.cg-nocat .cg-ascii {{ margin: 0 auto 18px; }}
 
 [role="tablist"] {{ gap: 6px; border-bottom: 2px solid var(--line); }}
 [data-testid="stTab"] {{ border: 2px solid var(--line); border-bottom: none; padding: 4px 16px; background: var(--panel); }}
@@ -152,14 +189,12 @@ def hero():
 <div class="cg-hero">
   <div class="frame"><img src="{img_uri('silhouette.png')}" alt=""></div>
   <div>
-    <div class="cg-title">~CatGPT[ ]</div>
+    <div class="cg-title">CatGPT[ ]</div>
     <div class="cg-quote">"reading your cat"</div>
     <div class="cg-quote">"shelter decision support"</div>
     <div class="cg-online"><span></span>ONLINE!</div>
   </div>
-  <div class="cg-pets">
-    <img src="{img_uri('tuxedo.png')}" alt=""><img src="{img_uri('tabby.png')}" alt=""><img src="{img_uri('black.png')}" alt="">
-  </div>
+  <div class="cg-pets">{ascii_art("stretch", "height:120px")}</div>
 </div>""", unsafe_allow_html=True)
 
 
@@ -253,7 +288,8 @@ def intake_tab():
             options = [o for o in LIKERT if o != "I don't know" or bundle["item_missing_rate"][item] >= 0.05]
             default = options[int(bundle["item_median"][item]) - 1]
             answers[item] = LIKERT[st.select_slider(q.get(item, item), options, value=default, key=item)]
-        st.markdown("### Body language you observed (select one or more)")
+        st.markdown(f'<div class="cg-heading">{ascii_art("paws", "height:64px")}'
+                    "<h3>Body language you observed (select one or more)</h3></div>", unsafe_allow_html=True)
         picked = cue_picker()
         submitted = st.form_submit_button("Predict", type="primary")
     if not submitted:
@@ -262,7 +298,11 @@ def intake_tab():
                          "OTHER_CATS": other, "problematic_behavior": problem, **answers}])
     p_high = float(bundle["model"].predict_proba(row[bundle["numeric"] + bundle["categorical"]])[0, 1])
     bar("Prediction")
-    box(f'<div class="cg-big">{p_high:.0%}</div><p>Probability of higher fearfulness.</p><p>{guidance(p_high)}</p>')
+    # Threshold chosen on out-of-fold training predictions to miss fewer fearful cats (scripts/final_analysis.py)
+    t = bundle.get("follow_up_threshold")
+    flag = (f"<p><b>Flag for staff follow-up</b>: at or above the {t:.0%} threshold chosen to miss fewer fearful "
+            "cats.</p>") if t is not None and p_high >= t else ""
+    box(f'<div class="cg-big">{p_high:.0%}</div><p>Probability of higher fearfulness.</p><p>{guidance(p_high)}</p>{flag}')
     cue_summary(picked, p_high)
     contrib = contributions(bundle, row[bundle["numeric"] + bundle["categorical"]])
     bar("Answers that pushed the prediction most")
@@ -272,16 +312,20 @@ def intake_tab():
 
 
 def no_cat():
-    st.markdown(f'<div class="cg-nocat"><img src="{img_uri("silhouette.png")}" alt="">NO CAT DETECTED</div>',
+    st.markdown(f'<div class="cg-nocat">{ascii_art("peek", "height:150px")}NO CAT DETECTED</div>',
                 unsafe_allow_html=True)
 
 
 def image_tab():
     from catsense.vision import detect, predict
-    bar("Photo or video: emotional state")
-    box("YOLOv8 finds the cat, then the emotion model classifies the crop. Labels: "
-        + ", ".join(C.EMOTIONS) + ". The training labels are noisy, so treat the result as a hint.")
-    upload = st.file_uploader("Upload a cat photo or a short video", type=["jpg", "jpeg", "png", "webp", "mp4", "mov"])
+    main, side = st.columns([4, 1])
+    with main:
+        bar("Photo or video: emotional state")
+        box("YOLOv8 finds the cat, then the emotion model classifies the crop. Labels: "
+            + ", ".join(C.EMOTIONS) + ". The training labels are noisy, so treat the result as a hint.")
+        upload = st.file_uploader("Upload a cat photo or a short video",
+                                  type=["jpg", "jpeg", "png", "webp", "mp4", "mov"])
+    side.markdown(f'<div class="cg-side">{ascii_art("sitting", "width:100%;max-width:230px")}</div>', unsafe_allow_html=True)
     if upload is None:
         return
     if upload.type.startswith("video"):
@@ -317,9 +361,18 @@ def image_tab():
 
 
 def about_tab():
+    main, side = st.columns([4, 1])
+    side.markdown(f'<div class="cg-side">{ascii_art("tall", "width:100%;max-width:200px", "#7fa37a")}</div>', unsafe_allow_html=True)
+    with main:
+        about_content()
+
+
+def about_content():
     bar("Models and evaluation")
     for title, file in [("Fearfulness models (held-out test, 20%)", "tabular_results.csv"),
                         ("Intake form length", "compact_form_results.csv"),
+                        ("Decision threshold (cost 2 x missed + false alarms)", "final_threshold.csv"),
+                        ("Errors by group (default and tuned threshold)", "final_subgroup_errors.csv"),
                         ("Emotion models (held-out test, 20%)", "vision_results.csv")]:
         path = C.RESULTS / file
         if path.exists():

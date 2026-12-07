@@ -19,9 +19,11 @@ python scripts/download_data.py            # survey (2.7 MB) + emotion images (2
 python scripts/download_data.py --skip-images   # survey only
 
 python scripts/train_tabular.py            # main project: ~1.5 min on a laptop
+python scripts/final_analysis.py           # CIs, LR vs RF test, calibration, threshold, errors: ~1 min
 python scripts/train_vision.py             # image module: YOLO + embeddings + fine-tuning
 python scripts/build_notebooks.py          # (re)generate notebooks
 jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
+# or only one notebook: python scripts/build_notebooks.py 04_final_analysis.ipynb
 
 streamlit run app/app.py                   # demo app
 ```
@@ -37,15 +39,16 @@ src/catsense/
   data.py            loading, header cleanup, type fixes, train/test split + median threshold
   features.py        feature sets and preprocessing pipelines
   models.py          baseline, Logistic Regression, Random Forest + hyperparameter grids
-  evaluate.py        metrics, confusion matrices, comparison plots
+  evaluate.py        metrics, confusion matrices, comparison plots, error rates by group
   vision/detect.py   YOLOv8 cat detection and cropping (adapted from DeepCat image.py)
   vision/emotion.py  ResNet-50 embeddings, fine-tuned ResNet-18, frame majority vote
   vision/predict.py  photo / video inference used by the app (adapted from DeepCat video.py)
 scripts/             download, training and notebook-building entry points
-notebooks/           01_eda, 02_modeling, 03_vision (executed, with outputs)
+notebooks/           01_eda, 02_modeling, 03_vision, 04_final_analysis (executed, with outputs)
 app/app.py           Streamlit app: intake form, photo/video analysis, model card
 reports/figures/     all generated figures
-reports/results/     result tables (CSV) and run logs
+reports/results/     result tables (CSV) and run logs (final_* = final-report analyses)
+reports/            DSAI310_Final_Report_CatGPT.docx (final report)
 models/              saved models used by the app
 ```
 
@@ -102,6 +105,26 @@ and males (0.75). It drops for cats aged 11 and over (0.68). Kittens under 1 yea
 of 0.50, so half of the fearful kittens are missed. Breed groups with fewer than 40 test cats vary widely
 (accuracy 0.64 to 0.86), so those estimates are unreliable.
 
+### Final-report analyses (`scripts/final_analysis.py`, `notebooks/04_final_analysis.ipynb`)
+
+Every choice is made on the training split; the test split is only used for reporting.
+
+* **Uncertainty.** 2,000 paired bootstrap resamples of the test cats: Logistic Regression macro-F1 0.758
+  [0.728, 0.786], ROC-AUC 0.844 [0.818, 0.869]; the 10-item form 0.757 [0.729, 0.784].
+* **LR vs RF.** McNemar exact test p = 1.00 (each model alone is right on 57 cats). Paired macro-F1 difference
+  0.000 [−0.024, 0.025]. The models are statistically indistinguishable.
+* **Calibration.** Brier score 0.161 (LR), 0.163 (10-item form), 0.176 (RF). LR and the form stay within about
+  0.03 of the diagonal; RF probabilities are pulled towards 0.5.
+* **Decision threshold.** Chosen on 5-fold out-of-fold training predictions to minimise 2 × missed fearful cats
+  + false alarms. For LR the threshold is 0.29: missed fearful test cats fall from 108 to 39 of 435 (recall
+  0.752 → 0.910) and false alarms rise from 101 to 200. The kitten miss rate falls from 0.50 to 0.27. The
+  10-item form gets 0.35; the app flags cats at or above it for staff follow-up.
+* **Errors near the boundary.** Cats within 0.25 SD of the median are misclassified 44% of the time; cats more
+  than 1 SD away only 8%.
+
+Tables: `reports/results/final_bootstrap_ci.csv`, `final_model_tests.csv`, `final_calibration.csv`,
+`final_threshold.csv`, `final_error_by_margin.csv`, `final_subgroup_errors.csv`, `final_confident_errors.csv`.
+
 ## Image module
 
 Data: 4,172 images sampled from the Cat Emotion Dataset, capped at 1,500 per class (Relaxed, Happy, Aggressive,
@@ -121,7 +144,7 @@ dataset contains non-cat images, such as dogs and horses, and these are removed.
 * Fine-tuning reaches a training loss of 0.23 but a test macro-F1 of only 0.52. This overfitting points to noisy
   labels.
 * YOLOv8n missed many close-up faces. YOLOv8m recovered 41% of those misses, so v8m is used. In the app, a
-  photo with no detected cat is still classified on the whole image, and the result is flagged as unverified.
+  photo with no detected cat shows only "NO CAT DETECTED" and no emotion.
 
 ## What we took from DeepCat and what we changed
 

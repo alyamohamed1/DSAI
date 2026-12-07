@@ -1,0 +1,5 @@
+test,lr_only_correct,rf_only_correct,p_value,difference,ci_low,ci_high
+McNemar exact (accuracy),57.0,57.0,1.0,,,
+paired bootstrap LR - RF (macro_f1),,,,0.00020766228166834566,-0.0242566861223689,0.0245287070044873
+paired bootstrap LR - RF (roc_auc),,,,8.653799494027576e-05,-0.015853377303079223,0.01622049488032675
+paired bootstrap LR - RF (recall),,,,-0.03036342686853917,-0.061757719714964354,0.0023586299567330458
